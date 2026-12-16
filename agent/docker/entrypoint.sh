@@ -16,6 +16,7 @@ set -euo pipefail
 RUNTIME_DIR="${RUNTIME_DIR:-/workspace/agent/.runtime}"
 LOG_DIR="$RUNTIME_DIR/logs"
 JUPYTER_PORT="${JUPYTER_PORT:-8888}"
+JUPYTER_AUTH_MODE="${JUPYTER_AUTH_MODE:-token}"
 ENABLE_TAILSCALE="${ENABLE_TAILSCALE:-0}"
 ENABLE_TAILSCALE_SSH="${ENABLE_TAILSCALE_SSH:-0}"
 TAILSCALE_TIMEOUT="${TAILSCALE_TIMEOUT:-600}"
@@ -36,9 +37,22 @@ mkdir -p \
     /workspace/agent/runs
 
 # ---------------------------------------------------------------------------
-# Generate a random Jupyter token (always required — no token-less launch)
+# Jupyter authentication. Token auth remains the default. The explicit `none`
+# mode is intended only when access control is provided by Tailscale Serve.
 # ---------------------------------------------------------------------------
-JUPYTER_TOKEN="${JUPYTER_TOKEN:-$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')}"
+case "$JUPYTER_AUTH_MODE" in
+    token)
+        JUPYTER_TOKEN="${JUPYTER_TOKEN:-$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')}"
+        ;;
+    none)
+        JUPYTER_TOKEN=""
+        echo "[entrypoint] WARNING: Jupyter authentication is disabled; rely on the external access-control layer." >&2
+        ;;
+    *)
+        echo "[entrypoint] ERROR: JUPYTER_AUTH_MODE must be 'token' or 'none'." >&2
+        exit 2
+        ;;
+esac
 export JUPYTER_TOKEN
 
 # ---------------------------------------------------------------------------
@@ -150,8 +164,13 @@ if [[ "$ENABLE_TAILSCALE" == "1" ]]; then
     echo ""
     echo "========================================================================"
     echo "  Tailscale ACTIVE"
-    echo "  Jupyter URL (Tailscale): https://${TAILSCALE_URL}/lab/tree/agent/image_agent.ipynb?token=${JUPYTER_TOKEN}"
-    echo "  Jupyter token: $JUPYTER_TOKEN"
+    if [[ "$JUPYTER_AUTH_MODE" == "none" ]]; then
+        echo "  Jupyter URL (Tailscale): https://${TAILSCALE_URL}/lab/tree/agent/image_agent.ipynb"
+        echo "  Jupyter authentication: DISABLED"
+    else
+        echo "  Jupyter URL (Tailscale): https://${TAILSCALE_URL}/lab/tree/agent/image_agent.ipynb?token=${JUPYTER_TOKEN}"
+        echo "  Jupyter token: $JUPYTER_TOKEN"
+    fi
     if [[ "$ENABLE_TAILSCALE_SSH" == "1" ]]; then
         echo "  Tailscale SSH: ssh root@${TAILSCALE_URL}"
     fi
@@ -178,8 +197,13 @@ if [[ "$CMD" == "jupyter" ]]; then
         echo ""
         echo "========================================================================"
         echo "  Jupyter Lab starting on localhost"
-        echo "  URL: http://127.0.0.1:${JUPYTER_PORT}/lab/tree/agent/image_agent.ipynb?token=${JUPYTER_TOKEN}"
-        echo "  Token: $JUPYTER_TOKEN"
+        if [[ "$JUPYTER_AUTH_MODE" == "none" ]]; then
+            echo "  URL: http://127.0.0.1:${JUPYTER_PORT}/lab/tree/agent/image_agent.ipynb"
+            echo "  Authentication: DISABLED"
+        else
+            echo "  URL: http://127.0.0.1:${JUPYTER_PORT}/lab/tree/agent/image_agent.ipynb?token=${JUPYTER_TOKEN}"
+            echo "  Token: $JUPYTER_TOKEN"
+        fi
         echo "========================================================================"
     else
         JUPYTER_BIND="0.0.0.0"
@@ -188,11 +212,20 @@ if [[ "$CMD" == "jupyter" ]]; then
     # Persist connection details inside the disposable container. This lets a
     # detached launcher retrieve the URL/token without attaching to PID 1.
     {
-        printf 'JUPYTER_TOKEN=%s\n' "$JUPYTER_TOKEN"
-        printf 'JUPYTER_LOCAL_URL=%s\n' "http://127.0.0.1:${JUPYTER_PORT}/lab/tree/agent/image_agent.ipynb?token=${JUPYTER_TOKEN}"
+        printf 'JUPYTER_AUTH_MODE=%s\n' "$JUPYTER_AUTH_MODE"
+        if [[ "$JUPYTER_AUTH_MODE" == "none" ]]; then
+            printf 'JUPYTER_LOCAL_URL=%s\n' "http://127.0.0.1:${JUPYTER_PORT}/lab/tree/agent/image_agent.ipynb"
+        else
+            printf 'JUPYTER_TOKEN=%s\n' "$JUPYTER_TOKEN"
+            printf 'JUPYTER_LOCAL_URL=%s\n' "http://127.0.0.1:${JUPYTER_PORT}/lab/tree/agent/image_agent.ipynb?token=${JUPYTER_TOKEN}"
+        fi
         if [[ "$tailscale_enabled" == "1" ]]; then
             printf 'TAILSCALE_DNS=%s\n' "$TAILSCALE_URL"
-            printf 'JUPYTER_TAILSCALE_URL=%s\n' "https://${TAILSCALE_URL}/lab/tree/agent/image_agent.ipynb?token=${JUPYTER_TOKEN}"
+            if [[ "$JUPYTER_AUTH_MODE" == "none" ]]; then
+                printf 'JUPYTER_TAILSCALE_URL=%s\n' "https://${TAILSCALE_URL}/lab/tree/agent/image_agent.ipynb"
+            else
+                printf 'JUPYTER_TAILSCALE_URL=%s\n' "https://${TAILSCALE_URL}/lab/tree/agent/image_agent.ipynb?token=${JUPYTER_TOKEN}"
+            fi
             if [[ "$ENABLE_TAILSCALE_SSH" == "1" ]]; then
                 printf 'TAILSCALE_SSH=%s\n' "ssh root@${TAILSCALE_URL}"
             fi

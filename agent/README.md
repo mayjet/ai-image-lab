@@ -90,6 +90,16 @@ docker cp ./dataset/. image-agent-cuda:/workspace/dataset/
 http://127.0.0.1:8888/lab/tree/agent/image_agent.ipynb?token=<表示されたtoken>
 ```
 
+token認証は既定で有効です。Tailscale Serveなど別レイヤーでアクセス制御され、かつ
+使い捨てcontainerとして運用する場合に限り、起動時に次を渡すと認証を無効化できます。
+
+```bash
+-e JUPYTER_AUTH_MODE=none
+```
+
+この場合、URLにtokenは付きません。Jupyterは任意コードを実行できるため、LANやpublic
+interfaceへ直接公開せず、tailnet policyで接続元を制限してください。XSRF保護は維持されます。
+
 ### containerとimageの削除
 
 ```bash

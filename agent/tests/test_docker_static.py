@@ -189,6 +189,15 @@ def test_entrypoint_has_jupyter_token():
     assert "--IdentityProvider.token=" in content or "IdentityProvider.token" in content
 
 
+def test_tokenless_jupyter_requires_explicit_mode():
+    content = _read("entrypoint.sh")
+    assert 'JUPYTER_AUTH_MODE="${JUPYTER_AUTH_MODE:-token}"' in content
+    assert 'case "$JUPYTER_AUTH_MODE" in' in content
+    assert 'none)' in content
+    assert 'JUPYTER_TOKEN=""' in content
+    assert "Jupyter authentication is disabled" in content
+
+
 def test_borrowed_gpu_mode_is_detached_and_enables_tailscale_ssh():
     readme = (AGENT_DIR / "README.md").read_text(encoding="utf-8")
     section = readme.split("### 既存containerを全削除して、detachedで再構築", 1)[1]
