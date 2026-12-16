@@ -29,9 +29,25 @@ ENV JUPYTER_PORT=8888
 
 WORKDIR /tmp/build
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates curl git libgl1 libglib2.0-0 ffmpeg libsm6 libxext6 \
-    && rm -rf /var/lib/apt/lists/*
+# Refresh package indexes between attempts.  NVIDIA base images can encounter
+# the same Ubuntu mirror-rotation race as the CUDA image.
+RUN set -eux; \
+    attempt=1; \
+    installed=0; \
+    while [ "$attempt" -le 3 ]; do \
+        rm -rf /var/lib/apt/lists/*; \
+        if apt-get -o Acquire::Retries=5 update && \
+           apt-get -o Acquire::Retries=5 install -y --no-install-recommends \
+              ca-certificates curl git libgl1 libglib2.0-0 ffmpeg libsm6 libxext6; then \
+            installed=1; \
+            break; \
+        fi; \
+        apt-get clean; \
+        attempt=$((attempt + 1)); \
+        if [ "$attempt" -le 3 ]; then sleep 5; fi; \
+    done; \
+    [ "$installed" -eq 1 ]; \
+    rm -rf /var/lib/apt/lists/*
 
 # Do not replace distro-owned pip/setuptools/wheel packages (PEP 668 / missing
 # RECORD files).  Only uv itself is needed to install the runtime environment.

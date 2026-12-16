@@ -97,10 +97,19 @@ def test_dockerfiles_set_private_tmpdir_only_after_creating_it():
     runtime_dir = "/workspace/agent/.runtime/cache/tmp"
     for filename in ("Dockerfile.cuda", "Dockerfile.l4t"):
         content = _read(filename)
-        apt_index = content.index("apt-get update")
+        apt_index = content.index("Acquire::Retries=5 update")
         create_index = content.index(runtime_dir, apt_index)
         tmpdir_index = content.index(tmpdir)
         assert apt_index < create_index < tmpdir_index
+
+
+def test_dockerfiles_refresh_stale_apt_indexes_before_retrying():
+    """A mirror rotation must not make a disposable remote build fail."""
+    for filename in ("Dockerfile.cuda", "Dockerfile.l4t"):
+        content = _read(filename)
+        assert "Acquire::Retries=5" in content
+        assert 'while [ "$attempt" -le 3 ]' in content
+        assert content.count("rm -rf /var/lib/apt/lists/*") >= 2
 
 
 def test_dockerfiles_explicitly_allow_system_python_installs():

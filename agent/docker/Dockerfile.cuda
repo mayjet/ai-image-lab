@@ -27,11 +27,28 @@ ENV JUPYTER_PORT=8888
 WORKDIR /tmp/build
 
 # --- System packages ---
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates curl git python3 python3-pip python3-venv python3-dev \
-    build-essential libgl1 libglib2.0-0 ffmpeg libsm6 libxext6 \
-    procps tar gzip unzip xz-utils \
-    && rm -rf /var/lib/apt/lists/*
+# Ubuntu mirrors can rotate a security package between `apt-get update` and
+# download (observed with python3.12-dev), leaving a fresh index pointing at a
+# 404.  Clear the index and fetch it again instead of retrying the stale URL.
+RUN set -eux; \
+    attempt=1; \
+    installed=0; \
+    while [ "$attempt" -le 3 ]; do \
+        rm -rf /var/lib/apt/lists/*; \
+        if apt-get -o Acquire::Retries=5 update && \
+           apt-get -o Acquire::Retries=5 install -y --no-install-recommends \
+              ca-certificates curl git python3 python3-pip python3-venv python3-dev \
+              build-essential libgl1 libglib2.0-0 ffmpeg libsm6 libxext6 \
+              procps tar gzip unzip xz-utils; then \
+            installed=1; \
+            break; \
+        fi; \
+        apt-get clean; \
+        attempt=$((attempt + 1)); \
+        if [ "$attempt" -le 3 ]; then sleep 5; fi; \
+    done; \
+    [ "$installed" -eq 1 ]; \
+    rm -rf /var/lib/apt/lists/*
 
 # --- Python tooling ---
 # Keep Ubuntu's pip/setuptools/wheel packages intact: Debian packages do not
